@@ -4,70 +4,75 @@
   --blue: #6ab0ff; --amber: #f5c842; --white: #d8e8f8; --muted: #8aa8c8; --text: #b8d0ea;
 }
 * { margin: 0; padding: 0; box-sizing: border-box; }
-html { scroll-behavior: smooth; }
-body { background: var(--black); color: var(--text); font: 300 17px/1.65 'Outfit', system-ui, sans-serif; }
+/* The base size grows with the screen: 16 px on phones and laptops, up to about
+   25 px on large and high-resolution screens; everything below is in rem. */
+html { scroll-behavior: smooth; font-size: clamp(100%, 0.55vw + 0.6rem, 160%); -webkit-text-size-adjust: 100%; }
+body { background: var(--black); color: var(--text); font: 300 1.125rem/1.65 'Outfit', system-ui, sans-serif; }
 a { color: var(--blue); }
 a:hover { color: var(--white); }
 :focus-visible { outline: 2px solid var(--blue); outline-offset: 3px; }
 .skip { position: absolute; left: -9999px; }
-.skip:focus { left: 16px; top: 16px; background: var(--blue); color: var(--black); padding: 6px 14px; z-index: 10; }
+.skip:focus { left: 1rem; top: 1rem; background: var(--blue); color: var(--black); padding: 0.375rem 0.875rem; z-index: 10; }
 .top { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; justify-content: space-between;
-  gap: 16px; padding: 18px 48px; background: rgba(12,18,32,.94); border-bottom: 1px solid var(--border); }
-.logo { font: 600 24px 'Cormorant Garamond', serif; color: var(--white); text-decoration: none; }
-.logo sup { font: 500 11px 'IBM Plex Mono', monospace; color: var(--blue); }
-nav { display: flex; flex-wrap: wrap; gap: 6px 26px; justify-content: flex-end; }
-nav a { font: 400 11px 'IBM Plex Mono', monospace; letter-spacing: 1px; text-transform: uppercase; color: var(--muted);
+  gap: 1rem; padding: 1.125rem 3rem; background: rgba(12,18,32,.94); border-bottom: 1px solid var(--border); }
+.logo { font: 600 1.5rem 'Cormorant Garamond', serif; color: var(--white); text-decoration: none; }
+.logo sup { font: 500 0.8125rem 'IBM Plex Mono', monospace; color: var(--blue); }
+nav { display: flex; flex-wrap: wrap; gap: 0.375rem 1.625rem; justify-content: flex-end; }
+nav a { font: 400 0.8125rem 'IBM Plex Mono', monospace; letter-spacing: 1px; text-transform: uppercase; color: var(--muted);
   text-decoration: none; }
 nav a:hover { color: var(--blue); }
 nav a.app { color: var(--amber); }
-main { max-width: 1080px; margin: 0 auto; padding: 0 48px; }
-section { padding: 64px 0 24px; scroll-margin-top: 72px; }
-.hero { padding-top: 88px; }
-.kicker { font: 400 12px 'IBM Plex Mono', monospace; letter-spacing: 1px; color: var(--amber); margin-bottom: 18px; }
-h1 { font: 500 clamp(34px, 5vw, 54px)/1.12 'Cormorant Garamond', serif; color: var(--white); max-width: 820px; }
-h2 { font: 500 34px/1.2 'Cormorant Garamond', serif; color: var(--white); margin-bottom: 22px; }
-h3 { font: 500 13px 'IBM Plex Mono', monospace; letter-spacing: .5px; color: var(--blue); margin-bottom: 8px; }
-h3.sub { font: 500 13px 'IBM Plex Mono', monospace; letter-spacing: 1px; text-transform: uppercase; color: var(--amber); margin-bottom: 10px; }
-.lead { font-size: 20px; max-width: 760px; margin: 22px 0 28px; }
-.cta { display: flex; flex-wrap: wrap; gap: 14px; }
-.button { display: inline-block; padding: 12px 22px; background: var(--blue); color: var(--black); text-decoration: none;
-  font: 500 13px 'IBM Plex Mono', monospace; letter-spacing: .5px; }
+main { max-width: 67.5rem; margin: 0 auto; padding: 0 3rem; }
+section { padding: 4rem 0 1.5rem; scroll-margin-top: 4.5rem; }
+.hero { padding-top: 5.5rem; }
+.kicker { font: 400 0.85rem 'IBM Plex Mono', monospace; letter-spacing: 1px; color: var(--amber); margin-bottom: 1.125rem; }
+h1 { font: 500 clamp(2.2rem, 1.1rem + 2.8vw, 3.7rem)/1.12 'Cormorant Garamond', serif; color: var(--white); max-width: 51.25rem; }
+h2 { font: 500 2.2rem/1.2 'Cormorant Garamond', serif; color: var(--white); margin-bottom: 1.375rem; }
+h3 { font: 500 0.875rem 'IBM Plex Mono', monospace; letter-spacing: .5px; color: var(--blue); margin-bottom: 0.5rem; }
+h3.sub { font: 500 0.875rem 'IBM Plex Mono', monospace; letter-spacing: 1px; text-transform: uppercase; color: var(--amber); margin-bottom: 0.625rem; }
+.lead { font-size: 1.3rem; max-width: 47.5rem; margin: 1.375rem 0 1.75rem; }
+.cta { display: flex; flex-wrap: wrap; gap: 0.875rem; }
+.button { display: inline-block; padding: 0.75rem 1.375rem; background: var(--blue); color: var(--black); text-decoration: none;
+  font: 500 0.875rem 'IBM Plex Mono', monospace; letter-spacing: .5px; }
 .button:hover { background: var(--white); color: var(--black); }
 .button.ghost { background: none; color: var(--blue); border: 1px solid var(--border-bright); }
 .button.ghost:hover { color: var(--white); border-color: var(--white); }
-.note { margin-top: 24px; max-width: 760px; font-size: 15px; color: var(--muted); border-left: 2px solid var(--amber);
-  padding-left: 14px; }
+.note { margin-top: 1.5rem; max-width: 47.5rem; font-size: 0.975rem; color: var(--muted); border-left: 2px solid var(--amber);
+  padding-left: 0.875rem; }
 video.film { display: block; width: 100%; aspect-ratio: 16 / 9; background: #000; border: 1px solid var(--border);
-  margin: 18px 0 4px; }
-.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 18px; }
-.grid article { background: var(--deep); border: 1px solid var(--border); padding: 20px 22px; font-size: 15.5px; }
-.layers { list-style: none; counter-reset: l; display: grid; gap: 14px; }
-.layers li { counter-increment: l; background: var(--deep); border: 1px solid var(--border); padding: 18px 22px 18px 64px;
+  margin: 1.125rem 0 0.25rem; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(18.75rem, 1fr)); gap: 1.125rem; }
+.grid article { background: var(--deep); border: 1px solid var(--border); padding: 1.25rem 1.375rem; font-size: 1rem; }
+.layers { list-style: none; counter-reset: l; display: grid; gap: 0.875rem; }
+.layers li { counter-increment: l; background: var(--deep); border: 1px solid var(--border); padding: 1.125rem 1.375rem 1.125rem 4rem;
   position: relative; }
-.layers li::before { content: "L" counter(l); position: absolute; left: 20px; top: 18px; color: var(--amber);
-  font: 500 13px 'IBM Plex Mono', monospace; }
+.layers li::before { content: "L" counter(l); position: absolute; left: 1.25rem; top: 1.125rem; color: var(--amber);
+  font: 500 0.875rem 'IBM Plex Mono', monospace; }
 strong { color: var(--white); font-weight: 500; }
-table { width: 100%; border-collapse: collapse; font-size: 15px; margin-top: 18px; }
-th, td { text-align: left; padding: 11px 12px; border-bottom: 1px solid var(--border); vertical-align: top; }
-th { font: 500 11px 'IBM Plex Mono', monospace; letter-spacing: 1px; text-transform: uppercase; color: var(--muted); }
+table { width: 100%; border-collapse: collapse; font-size: 0.975rem; margin-top: 1.125rem; }
+th, td { text-align: left; padding: 0.6875rem 0.75rem; border-bottom: 1px solid var(--border); vertical-align: top; }
+th { font: 500 0.8125rem 'IBM Plex Mono', monospace; letter-spacing: 1px; text-transform: uppercase; color: var(--muted); }
 td:last-child { white-space: nowrap; }
-.plain { list-style: none; display: grid; gap: 12px; max-width: 860px; }
-.plain li { padding-left: 18px; position: relative; }
-.plain li::before { content: "·"; position: absolute; left: 4px; color: var(--amber); }
-footer { margin-top: 64px; padding: 28px 48px 40px; border-top: 1px solid var(--border); font-size: 14px;
+.plain { list-style: none; display: grid; gap: 0.75rem; max-width: 53.75rem; }
+.plain li { padding-left: 1.125rem; position: relative; }
+.plain li::before { content: "·"; position: absolute; left: 0.25rem; color: var(--amber); }
+footer { margin-top: 4rem; padding: 1.75rem 3rem 2.5rem; border-top: 1px solid var(--border); font-size: 0.925rem;
   color: var(--muted); text-align: center; }
+/* The results table: its last column may wrap where the page is not wide
+   enough for it (it overflowed between about 760 and 1000 px). */
+@media (max-width: 1100px) { td:last-child { white-space: normal; } }
 @media (max-width: 760px) {
-  body { font-size: 16px; }
-  .top { padding: 14px 16px; flex-direction: column; align-items: flex-start; }
-  nav { justify-content: flex-start; gap: 6px 16px; }
-  main { padding: 0 16px; }
-  .hero { padding-top: 48px; }
+  body { font-size: 1.0625rem; }
+  .top { padding: 0.875rem 1rem; flex-direction: column; align-items: flex-start; }
+  nav { justify-content: flex-start; gap: 0.375rem 1rem; }
+  main { padding: 0 1rem; }
+  .hero { padding-top: 3rem; }
   .grid { grid-template-columns: 1fr; }
   table, thead, tbody, tr, th, td { display: block; }
   thead { display: none; }
-  tr { border-bottom: 1px solid var(--border); padding: 10px 0; }
+  tr { border-bottom: 1px solid var(--border); padding: 0.625rem 0; }
   td { border: 0; padding: 3px 0; }
   td:first-child { color: var(--white); font-weight: 400; }
   td:last-child { white-space: normal; }
-  footer { padding: 24px 16px 32px; }
+  footer { padding: 1.5rem 1rem 2rem; }
 }
