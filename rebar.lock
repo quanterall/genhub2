@@ -6,7 +6,7 @@
  {<<"gun">>,{pkg,<<"gun">>,<<"2.1.0">>},1},
  {<<"pq">>,
   {git,"https://github.com/quanterall/pqcf.git",
-       {ref,"2a90a1fffbc4876f35b69a24342d294eb590f27b"}},
+       {ref,"8bc04c6580d5146f36b6d3c5249b8f909ec946ec"}},
   0},
  {<<"ranch">>,{pkg,<<"ranch">>,<<"1.8.0">>},1}]}.
 [
