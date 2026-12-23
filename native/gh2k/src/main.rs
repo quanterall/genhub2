@@ -3,6 +3,7 @@
 //!
 //!   gh2k validate IN OUT                     check a FASTA/FASTQ file, write it normalised (FS 3.1, task validate)
 //!   gh2k sketch K S DB.fasta OUT.sketch      MinHash sketches of the reference genomes, with an index
+//!   gh2k remap IN.sketch OUT.sketch          a sketch file rewritten in the mapped format, same sketches and index
 //!   gh2k classify DB.sketch QUERY.fasta TOP [OUT]  the nearest references of every query sequence (task classify),
 //!                                            to OUT or stdout
 //!   gh2k screen DB.sketch TOP R1.fastq [R2.fastq]  the nearest references of a read set (task screen)
@@ -33,6 +34,7 @@ fn main() {
     let r = match a.as_slice() {
         ["validate", input, output] => validate::run(input, output),
         ["sketch", k, s, db, out] => minhash::sketch_cmd(num(k), num(s), db, out),
+        ["remap", from, to] => minhash::remap_cmd(from, to),
         ["classify", db, query, top] => minhash::classify_cmd(db, query, num(top), None),
         ["classify", db, query, top, out] => minhash::classify_cmd(db, query, num(top), Some(out)),
         ["screen", db, top, fastqs @ ..] if !fastqs.is_empty() => {
@@ -74,7 +76,7 @@ fn main() {
         }
         _ => {
             eprintln!(
-                "usage: gh2k validate|sketch|classify|screen|nj|dist|njtiles|boot|boots|support|nb|simulate ... (see the source's header)"
+                "usage: gh2k validate|sketch|remap|classify|screen|nj|dist|njtiles|boot|boots|support|nb|simulate ... (see the source's header)"
             );
             exit(1)
         }

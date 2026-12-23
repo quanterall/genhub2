@@ -4,7 +4,11 @@
 //! per-base divergence, so 1 - D estimates the average nucleotide identity.
 //!
 //! The sketch file holds every reference's sketch and an index, all (hash, reference) pairs sorted, so a query finds
-//! the references sharing any of its hashes by binary search, without loading anything else. Classification of a
+//! the references sharing any of its hashes by binary search, without loading anything else. It is written in
+//! fixed-width sections, each starting at a multiple of 8 bytes (GH2SKT02), so a reader maps the file and reads its
+//! sections in place: a task pays for the pages its queries touch, not for the file, and tasks on one node share
+//! those pages through the page cache. Files in the format before it (GH2SKT01) are still read, by parsing the
+//! whole file as before; `gh2k remap` rewrites one without re-sketching the genomes. Classification of a
 //! query: the candidates are the references sharing hashes with it; each candidate's Jaccard index is computed
 //! exactly from the two bottom-S sketches (the S smallest hashes of their union, Mash's estimator); the TOP nearest
 //! are reported, ordered by distance, then shared hashes, then reference order (deterministic).
@@ -14,6 +18,76 @@ use crate::json_str;
 use std::io::{BufWriter, Read, Write};
 
 const MAGIC: &[u8; 8] = b"GH2SKT01";
+/// The mapped format: the same sketches and index, in fixed-width sections a reader uses in place (load_v2).
+const MAGIC2: &[u8; 8] = b"GH2SKT02";
+/// u64 slots of a GH2SKT02 header: magic, k, s, n, m, the seven section offsets, the file's length, one reserved.
+const HEAD2: usize = 14 * 8;
+
+extern "C" {
+    fn mmap(
+        addr: *mut std::ffi::c_void,
+        len: usize,
+        prot: i32,
+        flags: i32,
+        fd: i32,
+        offset: i64,
+    ) -> *mut std::ffi::c_void;
+    fn munmap(addr: *mut std::ffi::c_void, len: usize) -> i32;
+    fn madvise(addr: *mut std::ffi::c_void, len: usize, advice: i32) -> i32;
+}
+
+/// A file mapped read-only and private, unmapped when dropped. The pages are the kernel's page cache, so
+/// concurrent tasks on one node share them instead of each holding its own copy.
+pub struct Map {
+    base: *mut std::ffi::c_void,
+    len: usize,
+}
+
+// The mapping is read-only for its whole life and has no interior mutability, so sharing it between threads is safe.
+unsafe impl Send for Map {}
+unsafe impl Sync for Map {}
+
+impl Drop for Map {
+    fn drop(&mut self) {
+        unsafe { munmap(self.base, self.len) };
+    }
+}
+
+impl Map {
+    fn open(path: &str) -> Result<Map, String> {
+        use std::os::fd::AsRawFd;
+        let f = std::fs::File::open(path).map_err(|e| format!("{path}: {e}"))?;
+        let len = f.metadata().map_err(|e| format!("{path}: {e}"))?.len() as usize;
+        if len == 0 {
+            return Err(format!("{path}: empty"));
+        }
+        // PROT_READ, MAP_PRIVATE
+        let base = unsafe { mmap(std::ptr::null_mut(), len, 1, 2, f.as_raw_fd(), 0) };
+        if base as isize == -1 {
+            return Err(format!("{path}: cannot map ({})", std::io::Error::last_os_error()));
+        }
+        // MADV_RANDOM: the index is read by binary search, so readahead would fetch pages no query asks for
+        unsafe { madvise(base, len, 1) };
+        Ok(Map { base, len })
+    }
+
+    #[inline]
+    fn bytes(&self) -> &[u8] {
+        unsafe { std::slice::from_raw_parts(self.base as *const u8, self.len) }
+    }
+
+    /// The `n` u64s at `off`. The offsets come from the header, which load_v2 has checked against the file's
+    /// length, and every section offset it writes is a multiple of 8, so the slice is in range and aligned.
+    #[inline]
+    fn u64s(&self, off: usize, n: usize) -> &[u64] {
+        unsafe { std::slice::from_raw_parts(self.bytes()[off..].as_ptr() as *const u64, n) }
+    }
+
+    #[inline]
+    fn u32s(&self, off: usize, n: usize) -> &[u32] {
+        unsafe { std::slice::from_raw_parts(self.bytes()[off..].as_ptr() as *const u32, n) }
+    }
+}
 
 pub struct Sketch {
     pub id: String,
@@ -110,6 +184,111 @@ pub fn distance(j: f64, k: usize) -> f64 {
     }
 }
 
+/// Writes a GH2SKT02 file: the per-reference values as fixed-width sections, each starting at a multiple of 8
+/// bytes, so a reader maps the file and takes its slices without parsing. The ids and the sketches have variable
+/// length, so each gets an offsets section of n + 1 entries (the last is the section's end).
+fn write_v2(
+    out: &str,
+    k: usize,
+    s: usize,
+    sketches: &[Sketch],
+    index: &[(u64, u32)],
+) -> Result<(), String> {
+    let (n, m) = (sketches.len(), index.len());
+    let hashes: usize = sketches.iter().map(|x| x.hashes.len()).sum();
+    let ids: usize = sketches.iter().map(|x| x.id.len()).sum();
+    let pad8 = |x: usize| (x + 7) & !7;
+    // the sections, in the order they are written
+    let o_ref_len = HEAD2;
+    let o_hash_off = o_ref_len + n * 8;
+    let o_hashes = o_hash_off + (n + 1) * 8;
+    let o_id_off = o_hashes + hashes * 8;
+    let o_ids = o_id_off + (n + 1) * 8;
+    let o_index_hash = pad8(o_ids + ids);
+    let o_index_ref = o_index_hash + m * 8;
+    let total = o_index_ref + m * 4;
+
+    let mut w = BufWriter::new(std::fs::File::create(out).map_err(|e| format!("{out}: {e}"))?);
+    let io = |e: std::io::Error| format!("{out}: {e}");
+    w.write_all(MAGIC2).map_err(io)?;
+    for v in [
+        k as u64,
+        s as u64,
+        n as u64,
+        m as u64,
+        o_ref_len as u64,
+        o_hash_off as u64,
+        o_hashes as u64,
+        o_id_off as u64,
+        o_ids as u64,
+        o_index_hash as u64,
+        o_index_ref as u64,
+        total as u64,
+        0,
+    ] {
+        w.write_all(&v.to_le_bytes()).map_err(io)?;
+    }
+    for sk in sketches {
+        w.write_all(&sk.length.to_le_bytes()).map_err(io)?;
+    }
+    let mut at = 0u64;
+    for sk in sketches {
+        w.write_all(&at.to_le_bytes()).map_err(io)?;
+        at += sk.hashes.len() as u64;
+    }
+    w.write_all(&at.to_le_bytes()).map_err(io)?;
+    for sk in sketches {
+        for h in &sk.hashes {
+            w.write_all(&h.to_le_bytes()).map_err(io)?;
+        }
+    }
+    let mut at = 0u64;
+    for sk in sketches {
+        w.write_all(&at.to_le_bytes()).map_err(io)?;
+        at += sk.id.len() as u64;
+    }
+    w.write_all(&at.to_le_bytes()).map_err(io)?;
+    for sk in sketches {
+        w.write_all(sk.id.as_bytes()).map_err(io)?;
+    }
+    w.write_all(&vec![0u8; o_index_hash - (o_ids + ids)])
+        .map_err(io)?;
+    for (h, _) in index {
+        w.write_all(&h.to_le_bytes()).map_err(io)?;
+    }
+    for (_, i) in index {
+        w.write_all(&i.to_le_bytes()).map_err(io)?;
+    }
+    w.flush().map_err(io)?;
+    Ok(())
+}
+
+/// Rewrites a sketch file in the mapped format, so a site adopts it without re-sketching its reference genomes.
+/// The sketches and the index are copied as they are: the references, their hashes and their order do not change,
+/// and a query's hits and distances are the same before and after.
+pub fn remap_cmd(from: &str, to: &str) -> Result<i32, String> {
+    let db = load(from)?;
+    let (n, k, s) = (db.n(), db.k(), db.s());
+    let sketches: Vec<Sketch> = (0..n)
+        .map(|r| Sketch {
+            id: db.ref_id(r).to_string(),
+            length: db.ref_length(r),
+            hashes: db.ref_hashes(r).to_vec(),
+        })
+        .collect();
+    let (ih, ir) = (db.index_hash(), db.index_ref());
+    let index: Vec<(u64, u32)> = ih.iter().copied().zip(ir.iter().copied()).collect();
+    write_v2(to, k, s, &sketches, &index)?;
+    println!(
+        "{{\"references\":{},\"k\":{},\"s\":{},\"index\":{}}}",
+        n,
+        k,
+        s,
+        index.len()
+    );
+    Ok(0)
+}
+
 pub fn sketch_cmd(k: usize, s: usize, db: &str, out: &str) -> Result<i32, String> {
     let recs = fasta::read(db)?;
     let sketches = par_map(&recs, |r| Sketch {
@@ -122,33 +301,7 @@ pub fn sketch_cmd(k: usize, s: usize, db: &str, out: &str) -> Result<i32, String
         index.extend(sk.hashes.iter().map(|&h| (h, i as u32)));
     }
     index.sort_unstable();
-    let mut w = BufWriter::new(std::fs::File::create(out).map_err(|e| format!("{out}: {e}"))?);
-    let io = |e: std::io::Error| format!("{out}: {e}");
-    w.write_all(MAGIC).map_err(io)?;
-    for v in [
-        k as u64,
-        s as u64,
-        sketches.len() as u64,
-        index.len() as u64,
-    ] {
-        w.write_all(&v.to_le_bytes()).map_err(io)?;
-    }
-    for sk in &sketches {
-        w.write_all(&(sk.id.len() as u64).to_le_bytes())
-            .map_err(io)?;
-        w.write_all(sk.id.as_bytes()).map_err(io)?;
-        w.write_all(&sk.length.to_le_bytes()).map_err(io)?;
-        w.write_all(&(sk.hashes.len() as u64).to_le_bytes())
-            .map_err(io)?;
-        for h in &sk.hashes {
-            w.write_all(&h.to_le_bytes()).map_err(io)?;
-        }
-    }
-    for (h, i) in &index {
-        w.write_all(&h.to_le_bytes()).map_err(io)?;
-        w.write_all(&i.to_le_bytes()).map_err(io)?;
-    }
-    w.flush().map_err(io)?;
+    write_v2(out, k, s, &sketches, &index)?;
     println!(
         "{{\"references\":{},\"k\":{},\"s\":{},\"index\":{}}}",
         sketches.len(),
@@ -159,15 +312,173 @@ pub fn sketch_cmd(k: usize, s: usize, db: &str, out: &str) -> Result<i32, String
     Ok(0)
 }
 
-pub struct Db {
-    pub k: usize,
-    pub s: usize,
-    pub refs: Vec<Sketch>,
-    pub index_hash: Vec<u64>,
-    pub index_ref: Vec<u32>,
+/// Where a reference's sketch and the index live: either mapped in place (GH2SKT02) or parsed into memory
+/// (GH2SKT01, the format before it, still read so existing bundles keep working).
+enum Backing {
+    /// section offsets into the map, in bytes
+    Mapped {
+        map: Map,
+        ref_len: usize,
+        hash_off: usize,
+        hashes: usize,
+        id_off: usize,
+        ids: usize,
+        index_hash: usize,
+        index_ref: usize,
+    },
+    Parsed {
+        refs: Vec<Sketch>,
+        index_hash: Vec<u64>,
+        index_ref: Vec<u32>,
+    },
 }
 
+pub struct Db {
+    k: usize,
+    s: usize,
+    n: usize,
+    m: usize,
+    backing: Backing,
+}
+
+impl Db {
+    #[inline]
+    pub fn k(&self) -> usize {
+        self.k
+    }
+
+    #[inline]
+    pub fn s(&self) -> usize {
+        self.s
+    }
+
+    /// the references
+    #[inline]
+    pub fn n(&self) -> usize {
+        self.n
+    }
+
+    /// the (hash, reference) pairs, ascending by hash: index_hash[i] belongs to reference index_ref[i]
+    #[inline]
+    pub fn index_hash(&self) -> &[u64] {
+        match &self.backing {
+            Backing::Mapped { map, index_hash, .. } => map.u64s(*index_hash, self.m),
+            Backing::Parsed { index_hash, .. } => index_hash,
+        }
+    }
+
+    #[inline]
+    pub fn index_ref(&self) -> &[u32] {
+        match &self.backing {
+            Backing::Mapped { map, index_ref, .. } => map.u32s(*index_ref, self.m),
+            Backing::Parsed { index_ref, .. } => index_ref,
+        }
+    }
+
+    /// reference r's sketch: ascending, distinct
+    #[inline]
+    pub fn ref_hashes(&self, r: usize) -> &[u64] {
+        match &self.backing {
+            Backing::Mapped {
+                map,
+                hash_off,
+                hashes,
+                ..
+            } => {
+                let o = map.u64s(*hash_off, self.n + 1);
+                let (a, b) = (o[r] as usize, o[r + 1] as usize);
+                map.u64s(*hashes + a * 8, b - a)
+            }
+            Backing::Parsed { refs, .. } => &refs[r].hashes,
+        }
+    }
+
+    #[inline]
+    pub fn ref_id(&self, r: usize) -> &str {
+        match &self.backing {
+            Backing::Mapped {
+                map, id_off, ids, ..
+            } => {
+                let o = map.u64s(*id_off, self.n + 1);
+                let (a, b) = (o[r] as usize, o[r + 1] as usize);
+                std::str::from_utf8(&map.bytes()[*ids + a..*ids + b]).unwrap_or("")
+            }
+            Backing::Parsed { refs, .. } => &refs[r].id,
+        }
+    }
+
+    /// the reference genome's length in bases, as sketched
+    #[allow(dead_code)]
+    #[inline]
+    pub fn ref_length(&self, r: usize) -> u64 {
+        match &self.backing {
+            Backing::Mapped { map, ref_len, .. } => map.u64s(*ref_len, self.n)[r],
+            Backing::Parsed { refs, .. } => refs[r].length,
+        }
+    }
+}
+
+/// A sketch file, by its magic: GH2SKT02 is mapped and used in place, GH2SKT01 is parsed.
 pub fn load(path: &str) -> Result<Db, String> {
+    let mut head = [0u8; 8];
+    {
+        use std::io::Read as _;
+        let mut f = std::fs::File::open(path).map_err(|e| format!("{path}: {e}"))?;
+        f.read_exact(&mut head)
+            .map_err(|_| format!("{path}: not a gh2k sketch file"))?;
+    }
+    if &head == MAGIC2 {
+        load_v2(path)
+    } else if &head == MAGIC {
+        load_v1(path)
+    } else {
+        Err(format!("{path}: not a gh2k sketch file"))
+    }
+}
+
+/// GH2SKT02: the header is read, the rest is left to the page cache. Nothing is copied or parsed, so the cost does
+/// not grow with the file, and a task that classifies one query pays no more than the mapping itself.
+fn load_v2(path: &str) -> Result<Db, String> {
+    let map = Map::open(path)?;
+    if map.len < HEAD2 {
+        return Err(format!("{path}: truncated"));
+    }
+    let h = map.u64s(0, HEAD2 / 8);
+    let (k, s, n, m) = (h[1] as usize, h[2] as usize, h[3] as usize, h[4] as usize);
+    let off: Vec<usize> = (5..12).map(|i| h[i] as usize).collect();
+    if h[12] as usize != map.len {
+        return Err(format!("{path}: length {} is not the header's {}", map.len, h[12]));
+    }
+    for o in &off {
+        if *o % 8 != 0 || *o > map.len {
+            return Err(format!("{path}: bad section offset {o}"));
+        }
+    }
+    // the sections must end inside the file: the last is index_ref, m u32s
+    if off[6] + m * 4 > map.len {
+        return Err(format!("{path}: truncated index"));
+    }
+    Ok(Db {
+        k,
+        s,
+        n,
+        m,
+        backing: Backing::Mapped {
+            map,
+            ref_len: off[0],
+            hash_off: off[1],
+            hashes: off[2],
+            id_off: off[3],
+            ids: off[4],
+            index_hash: off[5],
+            index_ref: off[6],
+        },
+    })
+}
+
+/// GH2SKT01: the whole file is read and rebuilt as a String and a Vec per reference. Kept so bundles written
+/// before GH2SKT02 still load; `gh2k remap` converts one without re-sketching the genomes.
+fn load_v1(path: &str) -> Result<Db, String> {
     let mut f =
         std::io::BufReader::new(std::fs::File::open(path).map_err(|e| format!("{path}: {e}"))?);
     let mut buf = Vec::new();
@@ -213,9 +524,13 @@ pub fn load(path: &str) -> Result<Db, String> {
     Ok(Db {
         k,
         s,
-        refs,
-        index_hash,
-        index_ref,
+        n,
+        m,
+        backing: Backing::Parsed {
+            refs,
+            index_hash,
+            index_ref,
+        },
     })
 }
 
@@ -227,12 +542,13 @@ pub struct Hit {
 }
 
 pub fn nearest(db: &Db, q: &[u64], top: usize) -> Vec<Hit> {
+    let (index_hash, index_ref) = (db.index_hash(), db.index_ref());
     let mut cand: Vec<u32> = Vec::new();
     for h in q {
-        let lo = db.index_hash.partition_point(|x| x < h);
+        let lo = index_hash.partition_point(|x| x < h);
         let mut i = lo;
-        while i < db.index_hash.len() && db.index_hash[i] == *h {
-            cand.push(db.index_ref[i]);
+        while i < index_hash.len() && index_hash[i] == *h {
+            cand.push(index_ref[i]);
             i += 1;
         }
     }
@@ -242,7 +558,7 @@ pub fn nearest(db: &Db, q: &[u64], top: usize) -> Vec<Hit> {
         .into_iter()
         .map(|r| {
             let r = r as usize;
-            let (shared, of) = jaccard(q, &db.refs[r].hashes, db.s);
+            let (shared, of) = jaccard(q, db.ref_hashes(r), db.s());
             let j = if of > 0 {
                 shared as f64 / of as f64
             } else {
@@ -252,7 +568,7 @@ pub fn nearest(db: &Db, q: &[u64], top: usize) -> Vec<Hit> {
                 r,
                 shared,
                 of,
-                distance: distance(j, db.k),
+                distance: distance(j, db.k()),
             }
         })
         .filter(|h| h.shared > 0)
@@ -271,14 +587,14 @@ pub fn classify_cmd(db: &str, query: &str, top: usize, to: Option<&str>) -> Resu
     let db = load(db)?;
     let qs = fasta::read(query)?;
     let lines = par_map(&qs, |q| {
-        let sk = sketch(&q.seq, db.k, db.s);
+        let sk = sketch(&q.seq, db.k(), db.s());
         let hits = nearest(&db, &sk, top);
         let hs: Vec<String> = hits
             .iter()
             .map(|h| {
                 format!(
                     "{{\"ref\":{},\"shared\":{},\"of\":{},\"distance\":{:.6},\"ani\":{:.6}}}",
-                    json_str(&db.refs[h.r].id),
+                    json_str(db.ref_id(h.r)),
                     h.shared,
                     h.of,
                     h.distance,
@@ -340,7 +656,7 @@ pub fn screen_cmd(db: &str, fastqs: &[&str], top: usize) -> Result<i32, String> 
     let chunks: Vec<&[&[u8]]> = reads.chunks(reads.len().div_ceil(16).max(1)).collect();
     let parts = par_map(&chunks, |c| {
         c.iter()
-            .flat_map(|r| sketch(r, db.k, usize::MAX))
+            .flat_map(|r| sketch(r, db.k(), usize::MAX))
             .collect::<Vec<u64>>()
     });
     drop(chunks);
@@ -348,7 +664,7 @@ pub fn screen_cmd(db: &str, fastqs: &[&str], top: usize) -> Result<i32, String> 
     all.sort_unstable();
     let mut sk = solid(&all);
     drop(all);
-    sk.truncate(db.s);
+    sk.truncate(db.s());
     let hits = nearest(&db, &sk, top);
     println!(
         "{{\"query\":\"reads\",\"reads\":{},\"bases\":{},\"hashes\":{},\"hits\":[{}]}}",
@@ -366,7 +682,7 @@ pub fn screen_cmd(db: &str, fastqs: &[&str], top: usize) -> Result<i32, String> 
 fn hit_json(db: &Db, h: &Hit) -> String {
     format!(
         "{{\"ref\":{},\"shared\":{},\"of\":{},\"distance\":{:.6},\"ani\":{:.6}}}",
-        json_str(&db.refs[h.r].id),
+        json_str(db.ref_id(h.r)),
         h.shared,
         h.of,
         h.distance,
@@ -424,6 +740,47 @@ mod tests {
         assert_eq!(jaccard(&a, &a, 500), (500, 500));
         assert_eq!(distance(1.0, 21), 0.0);
         assert_eq!(distance(0.0, 21), 1.0);
+    }
+
+    #[test]
+    fn the_mapped_format_holds_what_was_written() {
+        // a file written as GH2SKT02 and mapped back gives the same ids, sketches and index
+        let sketches: Vec<Sketch> = (0..5u64)
+            .map(|i| Sketch {
+                id: format!("NC_{i:06}.1"),
+                length: 1000 + i,
+                hashes: (0..3 + i).map(|h| mix(h * 31 + i)).collect::<Vec<u64>>(),
+            })
+            .map(|mut sk| {
+                sk.hashes.sort_unstable();
+                sk.hashes.dedup();
+                sk
+            })
+            .collect();
+        let mut index: Vec<(u64, u32)> = Vec::new();
+        for (i, sk) in sketches.iter().enumerate() {
+            index.extend(sk.hashes.iter().map(|&h| (h, i as u32)));
+        }
+        index.sort_unstable();
+        let path = std::env::temp_dir().join(format!("gh2k-map-{}.sketch", std::process::id()));
+        let path = path.to_str().unwrap();
+        write_v2(path, 21, 1000, &sketches, &index).unwrap();
+        let db = load(path).unwrap();
+        assert_eq!((db.k(), db.s(), db.n()), (21, 1000, 5));
+        for (r, sk) in sketches.iter().enumerate() {
+            assert_eq!(db.ref_id(r), sk.id);
+            assert_eq!(db.ref_length(r), sk.length);
+            assert_eq!(db.ref_hashes(r), sk.hashes.as_slice());
+        }
+        let (ih, ir) = (db.index_hash(), db.index_ref());
+        assert_eq!(ih.len(), index.len());
+        for (i, (h, r)) in index.iter().enumerate() {
+            assert_eq!((ih[i], ir[i]), (*h, *r));
+        }
+        // and a query finds the reference it was taken from
+        let hits = nearest(&db, &sketches[2].hashes, 1);
+        assert_eq!(hits[0].r, 2);
+        std::fs::remove_file(path).unwrap();
     }
 
     #[test]
