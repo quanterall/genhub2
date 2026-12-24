@@ -417,3 +417,36 @@ RSV-B at 2026-04-14--11-55-23Z.
   - The site switched the view on only after this passed.
 - **19 November 2026, earlier:** the same test in dry mode (nothing sent), 8 of 8
   ([`results/joint-dry-dgx-spark-2026-11-19T1937Z.json`](results/joint-dry-dgx-spark-2026-11-19T1937Z.json)).
+
+## 8. The mapped sketch file (GH2SKT02)
+
+A classify or screen task runs gh2k as its own program (FS 4.2: a tool's crash fails one task, never the node), so
+every task read the whole sketch file and rebuilt it as a string and two vectors per reference before answering
+anything. The search itself is a binary search over the sorted index. The file is now written in fixed-width
+sections, each starting at a multiple of 8 bytes, and a reader maps it and uses those sections in place.
+
+Measured on this machine (an NVIDIA DGX Spark, aarch64), 24 December 2026, on a RefSeq viral bundle of 372 MB
+(389,696,665 bytes; 19,607 references, 19,450,519 index entries), the same data in both formats, with the page
+cache warm for both files. The queries are three complete genomes from the site's own test set, and the same three
+repeated to 300; the read set is 40,000 pairs simulated from one of them (`gh2k simulate`, seed 7). Three runs are
+given where three were made.
+
+| | before | after | resident |
+| --- | --- | --- | --- |
+| classify, 3 genomes | 1.18, 0.94, 1.13 s | 0.03, 0.02, 0.03 s | 764 MB -> 119 MB |
+| classify, 300 genomes | 1.17, 1.01, 1.25 s | 0.12, 0.09, 0.09 s | 764 MB -> 129 MB |
+| screen, 40,000 read pairs | 1.23 s | 0.22 s | 764 MB -> 96 MB |
+
+- **The answers do not change.** Every line above is byte for byte what the format before it gives, checked against
+  the gh2k built before this change as well as the one built after it. The 0.22 s left in screen is the sketching of
+  40,000 reads, which is the work itself.
+- **What cost the second:** not the search but the load, paid once per task and again for every task. Spreading a
+  job over more PQCF tasks therefore multiplied it: ten tasks meant ten loads and about 7.5 GB, where one meant one.
+  Sharding a classification is worth measuring only now.
+- **The resident cost is shared.** The pages are the kernel's page cache, so the tasks running on a node share them
+  instead of each holding a copy, and what a task keeps of its own is the pages its queries touch.
+- **Older bundles still load.** A file in the format before it (GH2SKT01) is read by parsing it, as before.
+  `gh2k remap IN OUT` rewrites one in the mapped format without re-sketching the reference genomes (2.4 s for the
+  372 MB bundle above): the references, their hashes and their order are copied as they are, so a query's hits and
+  distances do not change. The rewritten file is a different file, so the bundle's content hash changes, and a site
+  adopts it as it applies any reference change, with the site stopped.
