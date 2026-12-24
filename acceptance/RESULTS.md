@@ -425,17 +425,27 @@ every task read the whole sketch file and rebuilt it as a string and two vectors
 anything. The search itself is a binary search over the sorted index. The file is now written in fixed-width
 sections, each starting at a multiple of 8 bytes, and a reader maps it and uses those sections in place.
 
-Measured on this machine (an NVIDIA DGX Spark, aarch64), 24 December 2026, on a RefSeq viral bundle of 372 MB
-(389,696,665 bytes; 19,607 references, 19,450,519 index entries), the same data in both formats, with the page
-cache warm for both files. The queries are three complete genomes from the site's own test set, and the same three
-repeated to 300; the read set is 40,000 pairs simulated from one of them (`gh2k simulate`, seed 7). Three runs are
-given where three were made.
+Measured on this machine (an NVIDIA DGX Spark, aarch64), 24 December 2026, on the site's own RefSeq viral bundle
+(372 MB, 389,696,665 bytes; 19,607 references, 19,450,519 index entries), the same data in both formats, five runs
+each with the page cache warm for both files. The queries are three complete genomes from the site's own test set,
+and the same three repeated to 300; the first row answers none, so it is the cost of opening the file alone.
 
-| | before | after | resident |
-| --- | --- | --- | --- |
-| classify, 3 genomes | 1.18, 0.94, 1.13 s | 0.03, 0.02, 0.03 s | 764 MB -> 119 MB |
-| classify, 300 genomes | 1.17, 1.01, 1.25 s | 0.12, 0.09, 0.09 s | 764 MB -> 129 MB |
-| screen, 40,000 read pairs | 1.23 s | 0.22 s | 764 MB -> 96 MB |
+| queries | before | after |
+| --- | --- | --- |
+| none (the file alone) | 0.45, 0.41, 0.43, 0.41, 0.36 s | 0.00 s, five times |
+| 3 genomes | 0.46, 0.46, 0.39, 0.43, 0.42 s | 0.01 s, five times |
+| 300 genomes | 0.42, 0.40, 0.47, 0.47, 0.51 s | 0.05 s, five times |
+
+Resident memory, either format and whatever the queries: 764 MB before, 119 MB after for the 3 genomes and 129 MB
+for the 300. A screen of 40,000 simulated read pairs (`gh2k simulate`, seed 7) went from 1.23 s to 0.22 s at 96 MB.
+
+**The first row is the whole of it:** answering nothing cost what answering 300 genomes cost, so what the second
+bought was the file, not the search.
+
+**With the cache under contention** the same measurement on the same files gave 0.94 to 1.25 s before, against 0.02
+to 0.12 s after; those are the figures in the commit that made the change. Which of the two a site sees depends on
+what else the machine is doing to its page cache. The figures above, taken with nothing else running, are the
+narrower and the fairer ones.
 
 - **The answers do not change.** Every line above is byte for byte what the format before it gives, checked against
   the gh2k built before this change as well as the one built after it. The 0.22 s left in screen is the sketching of
