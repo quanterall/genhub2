@@ -205,6 +205,23 @@ in [`acceptance/gh_methods_check.erl`](acceptance/gh_methods_check.erl) (results
 | trees | neighbour-joining (gh2k); [FastTree](https://doi.org/10.1371/journal.pone.0009490); [VeryFastTree](https://doi.org/10.1093/gigascience/giaa055); bootstrap replicates ([Felsenstein 1985](https://doi.org/10.1111/j.1558-5646.1985.tb00420.x)) for neighbour-joining | VeryFastTree: maximum likelihood of 1,000 genomes in 250 s (FastTree 700 s), within the 5-minute target; replicates: support for every branch, one task each |
 | placement | [UShER](https://doi.org/10.1038/s41588-021-00862-7) into a mutation-annotated tree, labelled with lineages; the step `place` of genome and read jobs, once the site has built its SARS-CoV-2 tree (`scripts/genhub2-admin.sh ... build_usher_tree FASTA`) | a new genome placed in seconds, without rebuilding the tree |
 
+## Synthetic data, with a known answer
+
+`gh2k` makes test data whose truth is known, seeded so the same arguments give the same files:
+
+```sh
+gh2k mutate IN.fa RATE INDEL SEED OUT    # a genome at a known distance from another
+gh2k evolve TREE.nwk ROOT.fa SEED OUT    # the root sequence down a tree, as an alignment of its leaves
+gh2k simulate GENOME.fa PAIRS LEN INSERT ERR SEED OUT [SPIKE.fa SPIKE_PAIRS]   # paired reads
+```
+
+Both substitute under Jukes and Cantor's model, which is the model `nj.rs` inverts, so an alignment from `evolve`
+is one neighbour-joining can be asked to recover: `gh2k nj` on it should return the tree it was generated from.
+A branch length is expected substitutions a site, so a site differs across it with probability 3/4 (1 - e^(-4d/3));
+each command reports what it actually did, so a test compares against the counts and not against the rate it asked
+for. `evolve` substitutes only, so every sequence keeps the root's sites and the output is an alignment; `mutate`
+also inserts and deletes, so its output is a genome. `simulate` turns any of them into reads.
+
 ## Certified by Lean 4
 
 GenHub2's results are measurements, and Lean certifies none of them. What it certifies are the logical claims

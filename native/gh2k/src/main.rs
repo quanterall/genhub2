@@ -14,10 +14,15 @@
 //!   gh2k boots ALIGNED.fasta FIRST COUNT OUT COUNT replicates with seeds FIRST.., one tree a line (a batch)
 //!   gh2k support TREE REPLICATES...          the tree with each branch's bootstrap support
 //!   gh2k nb REFS.fasta TAXONOMY.tsv QUERY.fasta K   naive Bayes on k-mers: the phase E test's learned model (nb.rs)
+//!   gh2k mutate IN.fa RATE INDEL SEED OUT    a genome at a known distance: substitutions along a branch of length
+//!                                            RATE (Jukes-Cantor), then indels at INDEL a site (evolve.rs)
+//!   gh2k evolve TREE.nwk ROOT.fa SEED OUT    the root sequence evolved down TREE, as an alignment of its leaves,
+//!                                            whose tree is the one to recover
 //!   gh2k simulate GENOME.fa PAIRS LEN INSERT ERR SEED OUT [SPIKE.fa SPIKE_PAIRS]   paired reads for tests
 //!
 //! Exit status: 0 done; 2 the input is invalid (validate: the report says why); 1 a usage or I/O error.
 
+mod evolve;
 mod fasta;
 mod minhash;
 mod nb;
@@ -52,6 +57,10 @@ fn main() {
         }
         ["support", tree, reps @ ..] if !reps.is_empty() => phylo::support(tree, reps),
         ["nb", refs, taxonomy, query, k] => nb::run(refs, taxonomy, query, num(k)),
+        ["mutate", input, rate, indel, seed, out] => {
+            evolve::mutate_cmd(input, fnum(rate), fnum(indel), num(seed) as u64, out)
+        }
+        ["evolve", tree, root, seed, out] => evolve::evolve_cmd(tree, root, num(seed) as u64, out),
         ["simulate", genome, pairs, len, insert, err, seed, out] => simulate::run(
             genome,
             num(pairs),
@@ -76,7 +85,7 @@ fn main() {
         }
         _ => {
             eprintln!(
-                "usage: gh2k validate|sketch|remap|classify|screen|nj|dist|njtiles|boot|boots|support|nb|simulate ... (see the source's header)"
+                "usage: gh2k validate|sketch|remap|classify|screen|nj|dist|njtiles|boot|boots|support|nb|mutate|evolve|simulate ... (see the source's header)"
             );
             exit(1)
         }

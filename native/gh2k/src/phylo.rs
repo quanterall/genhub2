@@ -188,13 +188,13 @@ fn supported(main: &str, reps: &[String]) -> Result<String, String> {
     Ok(format!("{};", t.write()))
 }
 
-struct Node {
-    kids: Vec<Node>,
-    name: String,
-    len: Option<String>,
+pub(crate) struct Node {
+    pub(crate) kids: Vec<Node>,
+    pub(crate) name: String,
+    pub(crate) len: Option<String>,
 }
 
-fn parse(s: &str) -> Result<Node, String> {
+pub(crate) fn parse(s: &str) -> Result<Node, String> {
     let b = s.trim().trim_end_matches(';').as_bytes();
     let mut p = 0;
     let t = node(b, &mut p)?;
