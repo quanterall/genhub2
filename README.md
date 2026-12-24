@@ -205,6 +205,18 @@ in [`acceptance/gh_methods_check.erl`](acceptance/gh_methods_check.erl) (results
 | trees | neighbour-joining (gh2k); [FastTree](https://doi.org/10.1371/journal.pone.0009490); [VeryFastTree](https://doi.org/10.1093/gigascience/giaa055); bootstrap replicates ([Felsenstein 1985](https://doi.org/10.1111/j.1558-5646.1985.tb00420.x)) for neighbour-joining | VeryFastTree: maximum likelihood of 1,000 genomes in 250 s (FastTree 700 s), within the 5-minute target; replicates: support for every branch, one task each |
 | placement | [UShER](https://doi.org/10.1038/s41588-021-00862-7) into a mutation-annotated tree, labelled with lineages; the step `place` of genome and read jobs, once the site has built its SARS-CoV-2 tree (`scripts/genhub2-admin.sh ... build_usher_tree FASTA`) | a new genome placed in seconds, without rebuilding the tree |
 
+## Certified by Lean 4
+
+GenHub2's results are measurements, and Lean certifies none of them. What it certifies are the logical claims
+underneath: that `gh_audit:verify/0` catches any change to the audit log, given a record hash that does not collide,
+and that remapping a reference bundle's sketch file changes no answer a query gives. Both certificates are checked
+valid with [lean-check](https://github.com/quanterall/erlang-lean4), as PQCF's are, and what is **outside** the
+certified base -- every accuracy figure, every timing, the confidence thresholds, and everything downstream of
+minimap2, Nextclade, DIAMOND or FastTree -- is named in the manifest.
+
+[`docs/lean/`](docs/lean/): the certificates, how to run them, and
+[`MANIFEST.md`](docs/lean/certificates/MANIFEST.md).
+
 ## Build and test
 
 ```sh
