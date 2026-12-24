@@ -208,11 +208,16 @@ in [`acceptance/gh_methods_check.erl`](acceptance/gh_methods_check.erl) (results
 ## Certified by Lean 4
 
 GenHub2's results are measurements, and Lean certifies none of them. What it certifies are the logical claims
-underneath: that `gh_audit:verify/0` catches any change to the audit log, given a record hash that does not collide,
-that remapping a reference bundle's sketch file changes no answer a query gives, that one hash names one content across a lab's nodes and the federation's sites, that
-the estimator a classification's distance is taken from divides by the size of the union's bottom S, that the two distance
-formulas behave as a distance should where their guards admit them, and that neighbour-joining's last step and its
-reduction are exact while its criterion picks a pair the tree really joins. The certificates are checked
+underneath:
+
+- `gh_audit:verify/0` catches any change to the audit log, given a record hash that does not collide;
+- remapping a reference bundle's sketch file changes no answer a query gives;
+- one hash names one content across a lab's nodes and the federation's sites;
+- the estimator a classification's distance is taken from is the definition it is meant to be;
+- the two distance formulas behave as a distance should, where their guards admit them;
+- neighbour-joining's last step and its reduction are exact, and its criterion picks a pair the tree really joins.
+
+The certificates are checked
 valid with [lean-check](https://github.com/quanterall/erlang-lean4), as PQCF's are, and what is **outside** the
 certified base -- every accuracy figure, every timing, the confidence thresholds, and everything downstream of
 minimap2, Nextclade, DIAMOND or FastTree -- is named in the manifest.
