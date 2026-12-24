@@ -460,3 +460,65 @@ narrower and the fairer ones.
   372 MB bundle above): the references, their hashes and their order are copied as they are, so a query's hits and
   distances do not change. The rewritten file is a different file, so the bundle's content hash changes, and a site
   adopts it as it applies any reference change, with the site stopped.
+
+## 9. Classification against a known divergence
+
+Section 2 measures the species calls against NCBI Virus's labels, and puts the 29 misses down to the limits of
+nucleotide MinHash for divergent genomes. That is an inference from the misses it happened to see. With
+`gh2k mutate` (`native/gh2k/src/evolve.rs`) the divergence is set rather than observed, so the limits can be
+measured instead.
+
+Four genomes were substituted along branches of 0 to 0.3 substitutions a site under Jukes and Cantor's model, three
+seeds each, and classified against the site's own RefSeq bundle: 96 classifications, which the mapped sketch file
+(section 8) makes a few seconds' work. The genomes are Wuhan-Hu-1 with one substitution (so its nearest reference is
+itself, at identity 1.0000), a SARS-CoV-2 isolate (ON544943, 0.9972), an RSV A genome (PQ737359.1, 0.9608) and an
+RSV B genome (LC817403.1, 0.9631).
+
+**The estimate against the truth.** For the genome that starts at identity 1.0000, the expected share of differing
+sites is known exactly -- 3/4 (1 - e^(-4d/3)) -- so the identity MinHash reports can be compared with the identity
+there really is:
+
+| branch length | sites differing | identity expected | identity estimated, three seeds | largest error |
+| --- | --- | --- | --- | --- |
+| 0 | 0.0000 | 1.0000 | 1.0000, 1.0000, 1.0000 | 0.0000 |
+| 0.02 | 0.0197 | 0.9803 | 0.9781, 0.9793, 0.9798 | 0.0021 |
+| 0.05 | 0.0484 | 0.9516 | 0.9448, 0.9477, 0.9492 | 0.0068 |
+| 0.10 | 0.0936 | 0.9064 | 0.8932, 0.9038, 0.9044 | 0.0132 |
+| 0.15 | 0.1360 | 0.8640 | 0.8523, 0.8543, 0.8562 | 0.0118 |
+| 0.20 | 0.1756 | 0.8244 | 0.8083, 0.8132, 0.8132 | 0.0162 |
+| 0.25 | 0.2126 | 0.7874 | 0.7370, 0.7562, 0.7805 | 0.0504 |
+| 0.30 | 0.2473 | 0.7527 | 0.7040, 0.7562, and no shared hashes at all | 0.0487 |
+
+So the identity GenHub2 reports is within 0.017 of the truth out to 0.2 substitutions a site, always a little under,
+and past that it is both further out and less steady: at 0.3 one of the three seeds shared no hash with any
+reference.
+
+**What the call does.** Across all four genomes and three seeds, whether the nearest reference stayed the one the
+genome was mutated from:
+
+| branch length | nearest reference kept | no shared hashes | identity, all twelve |
+| --- | --- | --- | --- |
+| 0 | 12 of 12 | 0 | 0.9608-1.0000 |
+| 0.02 | 12 of 12 | 0 | 0.9407-0.9798 |
+| 0.05 | 12 of 12 | 0 | 0.9102-0.9509 |
+| 0.10 | 11 of 12 | 0 | 0.8614-0.9056 |
+| 0.15 | 11 of 12 | 0 | 0.7805-0.8580 |
+| 0.20 | 11 of 12 | 0 | 0.7370-0.8132 |
+| 0.25 | 9 of 12 | 1 | 0.7040-0.7805 |
+| 0.30 | 8 of 12 | 3 | 0.7040-0.7699 |
+
+The one that moves first is the RSV A genome, at 0.10: it starts at identity 0.9608, so it has the least room before
+another reference is nearer. The SARS-CoV-2 isolate never moves, because its reference is very close to begin with.
+
+**What this says about the confidence levels** (`gh_classify`: high at 0.95, medium at 0.85). High survives to about
+0.05 substitutions a site and medium to about 0.15, while the call itself survives to 0.20 for three of the four
+genomes. **The confidence falls well before the answer does:** at 0.20 every call is low, and eleven of twelve still
+name the reference the genome came from. That is the regime the protein classifier covers (section 2b), and here it
+is a second opinion on calls that were mostly right rather than a correction of calls that were wrong.
+
+**What this does not measure.** The genomes are substituted under the same model GenHub2's distance assumes, with no
+insertions or deletions, no variation of rate between sites and no selection; real divergence has all three, and
+`gh2k mutate`'s `INDEL` was left at 0 here on purpose, to leave the branch length the only thing that changed.
+"Keeps the nearest reference" is a statement about how far MinHash reaches, not about whether an answer is right: a
+genome a quarter diverged from SARS-CoV-2 is not SARS-CoV-2, and at that distance the honest answer is the
+unclassified one. And this is one bundle on one machine; the thresholds are the site's, not a property of MinHash.
