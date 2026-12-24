@@ -16,10 +16,11 @@ the S remaining places. What is certified:
 * two equal sketches share every place, so the quotient is 1 and the Mash distance is 0 (`mash_identity`);
 * sketches with no hash in common share none, so the quotient is 0 and the distance is the saturated 1.
 
-Not certified here: that the shared count equals the full set-theoretic definition for two arbitrary sorted
-sketches. That needs the union's membership lemmas, and it is named in the manifest as the next step. Nor does
-anything here certify that a MinHash sketch estimates the Jaccard index well; that is Mash's claim, measured in
-`acceptance/RESULTS.md`.
+* and the shared count is the set-theoretic definition itself: the hashes in both sketches among the first S of
+  the union, for any two runs that are ascending and distinct -- which is what a sketch is.
+
+Not certified: that a MinHash sketch estimates the Jaccard index well. That is Mash's claim, measured in
+`acceptance/RESULTS.md`, not Lean's.
 -/
 
 namespace Genhub2Bottom
@@ -101,5 +102,103 @@ theorem jaccard_disjoint : ∀ (s : ℕ) (a b : List ℕ), (∀ x ∈ a, x ∉ b
       · have ih := jaccard_disjoint s (a :: as) bs
           (fun x hx => fun hxb => hd x hx (by simp [hxb]))
         simp [jaccard, hne, hlt, ih]
+
+/-! ## The shared count against the definition -/
+
+/-- A run that is ascending and distinct, which is what a sketch is. Defined here rather than taken from a library,
+so the statement below says what it means on its own. -/
+inductive Ascending : List ℕ → Prop
+  | nil : Ascending []
+  | cons {x : ℕ} {xs : List ℕ} : (∀ y ∈ xs, x < y) → Ascending xs → Ascending (x :: xs)
+
+theorem Ascending.head_lt {x : ℕ} {xs : List ℕ} (h : Ascending (x :: xs)) : ∀ y ∈ xs, x < y := by
+  cases h with | cons hlt _ => exact hlt
+
+theorem Ascending.tail {x : ℕ} {xs : List ℕ} (h : Ascending (x :: xs)) : Ascending xs := by
+  cases h with | cons _ ht => exact ht
+
+/-- The merge holds exactly the hashes of the two sketches. -/
+theorem mem_merge : ∀ (a b : List ℕ) (x : ℕ), x ∈ merge a b ↔ x ∈ a ∨ x ∈ b
+  | [], b, x => by simp [merge]
+  | a :: as, [], x => by simp [merge]
+  | a :: as, b :: bs, x => by
+      by_cases hab : a = b
+      · subst hab
+        have ih := mem_merge as bs x
+        simp [merge, ih] <;> tauto
+      · by_cases hlt : a < b
+        · have ih := mem_merge as (b :: bs) x
+          simp [merge, hab, hlt, ih] <;> tauto
+        · have ih := mem_merge (a :: as) bs x
+          simp [merge, hab, hlt, ih] <;> tauto
+termination_by a b _ => a.length + b.length
+
+/-- The definition the walk is measured against: the hashes in both sketches, among the first s of the union. -/
+def sharedSpec (a b : List ℕ) (s : ℕ) : ℕ :=
+  ((merge a b).take s).countP (fun x => decide (x ∈ a ∧ x ∈ b))
+
+/-- The shared count is that definition, for any two sketches that are ascending and distinct. -/
+theorem shared_eq : ∀ (s : ℕ) (a b : List ℕ), Ascending a → Ascending b →
+    (jaccard a b s).1 = sharedSpec a b s
+  | 0, a, b, _, _ => by cases a <;> cases b <;> simp [jaccard, sharedSpec]
+  | _ + 1, [], b, _, _ => by simp [jaccard, sharedSpec]
+  | _ + 1, a :: as, [], _, _ => by simp [jaccard, sharedSpec, merge]
+  | s + 1, a :: as, b :: bs, ha, hb => by
+      unfold sharedSpec
+      by_cases hab : a = b
+      · subst hab
+        have hnotin : ∀ x ∈ merge as bs, x ≠ a := by
+          intro x hx
+          rcases (mem_merge as bs x).1 hx with h | h
+          · exact (ha.head_lt x h).ne'
+          · exact (hb.head_lt x h).ne'
+        have ih : (jaccard as bs s).1
+            = ((merge as bs).take s).countP (fun x => decide (x ∈ as ∧ x ∈ bs)) :=
+          shared_eq s as bs ha.tail hb.tail
+        simp only [jaccard, if_pos rfl, merge, List.take_succ_cons, List.countP_cons, ih]
+        simp
+        refine List.countP_congr ?_
+        intro x hx
+        have hxa : x ≠ a := hnotin x (List.mem_of_mem_take hx)
+        simp [hxa]
+      · by_cases hlt : a < b
+        · have hanotb : a ∉ b :: bs := by
+            intro hm
+            rcases List.mem_cons.mp hm with h | h
+            · exact absurd h (ne_of_lt hlt)
+            · exact absurd (lt_trans hlt (hb.head_lt a h)) (lt_irrefl a)
+          have hnotin : ∀ x ∈ merge as (b :: bs), x ≠ a := by
+            intro x hx
+            rcases (mem_merge as (b :: bs) x).1 hx with h | h
+            · exact (ha.head_lt x h).ne'
+            · intro hxa; exact hanotb (hxa ▸ h)
+          have ih : (jaccard as (b :: bs) s).1
+              = ((merge as (b :: bs)).take s).countP (fun x => decide (x ∈ as ∧ x ∈ b :: bs)) :=
+            shared_eq s as (b :: bs) ha.tail hb
+          simp only [jaccard, if_neg hab, if_pos hlt, merge, List.take_succ_cons, List.countP_cons, ih]
+          simp [hanotb]
+          refine List.countP_congr ?_
+          intro x hx
+          have hxa : x ≠ a := hnotin x (List.mem_of_mem_take hx)
+          simp [hxa]
+        · have hbnota : b ∉ a :: as := by
+            intro hm
+            rcases List.mem_cons.mp hm with h | h
+            · exact hab h.symm
+            · exact hlt (ha.head_lt b h)
+          have hnotin : ∀ x ∈ merge (a :: as) bs, x ≠ b := by
+            intro x hx
+            rcases (mem_merge (a :: as) bs x).1 hx with h | h
+            · intro hxb; exact hbnota (hxb ▸ h)
+            · exact (hb.head_lt x h).ne'
+          have ih : (jaccard (a :: as) bs s).1
+              = ((merge (a :: as) bs).take s).countP (fun x => decide (x ∈ a :: as ∧ x ∈ bs)) :=
+            shared_eq s (a :: as) bs ha hb.tail
+          simp only [jaccard, if_neg hab, if_neg hlt, merge, List.take_succ_cons, List.countP_cons, ih]
+          simp [hbnota]
+          refine List.countP_congr ?_
+          intro x hx
+          have hxb : x ≠ b := hnotin x (List.mem_of_mem_take hx)
+          simp [hxb]
 
 end Genhub2Bottom

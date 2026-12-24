@@ -1,14 +1,18 @@
-audit_chain.lean: valid in 1837 ms
+audit_chain.lean: valid in 4407 ms
   Genhub2Audit.content_determined valid
   Genhub2Audit.altered_content_fails valid
   Genhub2Audit.rehashed_breaks_next valid axioms propext
   Genhub2Audit.dropped_record_fails valid
-bottom_s.lean: valid in 2592 ms
+bottom_s.lean: valid in 12248 ms
   Genhub2Bottom.count_eq valid axioms propext, Classical.choice, Quot.sound
   Genhub2Bottom.shared_le_count valid axioms propext, Classical.choice, Quot.sound
   Genhub2Bottom.jaccard_self valid axioms propext, Classical.choice, Quot.sound
   Genhub2Bottom.jaccard_disjoint valid axioms propext
-distances.lean: valid in 5072 ms
+  Genhub2Bottom.Ascending.head_lt valid
+  Genhub2Bottom.Ascending.tail valid
+  Genhub2Bottom.mem_merge valid axioms propext, Classical.choice, Quot.sound
+  Genhub2Bottom.shared_eq valid axioms propext, Classical.choice, Quot.sound
+distances.lean: valid in 15913 ms
   Genhub2Distance.mash_argument_pos valid axioms propext, Classical.choice, Quot.sound
   Genhub2Distance.mash_argument_le_one valid axioms propext, Classical.choice, Quot.sound
   Genhub2Distance.mash_identity valid axioms propext, Classical.choice, Quot.sound
@@ -21,7 +25,7 @@ distances.lean: valid in 5072 ms
   Genhub2Distance.jc_nonneg valid axioms propext, Classical.choice, Quot.sound
   Genhub2Distance.jc_le_saturated valid axioms propext, Classical.choice, Quot.sound
   Genhub2Distance.jc_mono valid axioms propext, Classical.choice, Quot.sound
-neighbour_joining.lean: valid in 3657 ms
+neighbour_joining.lean: valid in 10685 ms
   Genhub2NJ.star_exact valid axioms propext, Classical.choice, Quot.sound
   Genhub2NJ.star_unique valid axioms propext, Classical.choice, Quot.sound
   Genhub2NJ.reduced_is_the_tree_distance valid axioms propext, Classical.choice, Quot.sound
@@ -30,7 +34,7 @@ neighbour_joining.lean: valid in 3657 ms
   Genhub2NJ.row_sum_split valid axioms propext, Classical.choice, Quot.sound
   Genhub2NJ.limb_exact_on_tree valid axioms propext, Classical.choice, Quot.sound
   Genhub2NJ.q_picks_the_cherry valid axioms propext, Classical.choice, Quot.sound
-sketch_format.lean: valid in 3201 ms
+sketch_format.lean: valid in 4355 ms
   Genhub2Sketch.blocks_flatten valid axioms propext
   Genhub2Sketch.offsets_length valid axioms propext, Quot.sound
   Genhub2Sketch.scanl_getLast valid axioms propext, Quot.sound
@@ -39,7 +43,7 @@ sketch_format.lean: valid in 3201 ms
   Genhub2Sketch.index_roundtrip valid
   Genhub2Sketch.decode_encode valid axioms propext
   Genhub2Sketch.every_answer_unchanged valid axioms propext
-store.lean: valid in 1998 ms
+store.lean: valid in 3506 ms
   Genhub2Store.put_get valid axioms propext
   Genhub2Store.put_wellFormed valid axioms propext, Quot.sound
   Genhub2Store.put_idem valid axioms propext
