@@ -7,6 +7,9 @@
 %%   check_references      downloads NCBI's current RefSeq viral genomes; if they changed, builds the new bundle
 %%                         beside the site's and reports what changed (gh_refdb:check_update/0)
 %%   apply_references      makes the checked bundle the site's, keeping the one before; rebuilds the proteins
+%%   remap_references      rewrites the site's bundle with its sketch file in gh2k's mapped format, which a task
+%%                         reads in place instead of parsing (gh_refdb:remap_references/0); no reference data
+%%                         changes, and the bundle before is kept
 %%   viewer_key KID FILE   a new Ed25519 key for the structure viewer (gh_viewer): the private key into FILE (mode 600;
 %%                         never overwritten), the public key printed, to register with TechUPGRADE under KID
 %%   build_usher_tree FASTA    the site's SARS-CoV-2 tree for placing new genomes (gh_refdb:usher_sars_cov_2/3), from
@@ -90,6 +93,16 @@ run(["apply_references"]) ->
         {error, nothing_to_apply} ->
             io:format(standard_error, "nothing to apply: run check_references first~n", []), 1
     end;
+run(["remap_references"]) ->
+    case gh_refdb:remap_references() of
+        {ok, #{refseq_viral := New, refs_sketch := Sketch, previous := Prev}} ->
+            ok = gh_audit:log(<<"cli">>, references_remap, New, ok, #{previous => Prev, refs_sketch => Sketch}),
+            io:format("the site's RefSeq bundle is now ~s (before: ~s)~n  its refs.sketch ~s, in the mapped format~n"
+                      "  the same references, hashes and order: a query's hits and distances do not change~n"
+                      "  to undo: write ~s into <data_dir>/bundles/refseq_viral~n", [New, Prev, Sketch, Prev]), 0;
+        {error, already_mapped} ->
+            io:format("the site's bundle holds a mapped sketch file already: nothing to do~n"), 0
+    end;
 run(["viewer_key", Kid, File]) ->
     case filelib:is_file(File) of
         true -> io:format(standard_error, "~s exists: not overwritten~n", [File]), 1;
@@ -112,5 +125,6 @@ run(["audit_verify"]) ->
     end;
 run(_) ->
     io:format(standard_error, "usage: add_user NAME admin|analyst|researcher (password on stdin) | audit_verify | "
-              "build_usher_tree FASTA | check_references | apply_references | viewer_key KID FILE~n", []),
+              "build_usher_tree FASTA | check_references | apply_references | remap_references | "
+              "viewer_key KID FILE~n", []),
     2.

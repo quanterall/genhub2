@@ -3,7 +3,7 @@
 #   sh scripts/genhub2-admin.sh MNESIA_DIR add_user NAME admin|analyst|researcher    asks for the password (not echoed)
 #   sh scripts/genhub2-admin.sh MNESIA_DIR audit_verify
 #   sh scripts/genhub2-admin.sh MNESIA_DIR viewer_key KID FILE       an Ed25519 key for the structure viewer
-#   sh scripts/genhub2-admin.sh MNESIA_DIR check_references | apply_references | build_usher_tree FASTA
+#   sh scripts/genhub2-admin.sh MNESIA_DIR check_references | apply_references | remap_references | build_usher_tree FASTA
 # File paths must be under $HOME.
 # MNESIA_DIR: the site's, e.g. data/mnesia. The node name must be the site's (Mnesia keeps it): GENHUB2_NODE, default
 # genhub2, with the host name GENHUB2_HOST (default genhub2), as acceptance/run.sh starts it. GENHUB2_DATA: the

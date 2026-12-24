@@ -235,6 +235,13 @@ the page. Behind TLS, also set `secure_cookies => true` in `http`.
 them, with the site stopped: `scripts/genhub2-admin.sh data/mnesia check_references`, then `apply_references`
 ([`acceptance/REFERENCE-DATA.md`](acceptance/REFERENCE-DATA.md), "Updating").
 
+**The sketch file's format:** `gh2k` writes the reference sketches in a mapped format (GH2SKT02) that a task reads
+in place instead of parsing, which is what a classification costs on a built bundle
+([`acceptance/RESULTS.md`](acceptance/RESULTS.md), section 8). A site whose bundle was built before it adopts it
+with the site stopped: `scripts/genhub2-admin.sh data/mnesia remap_references`. The sketches, the references and
+their order are copied as they are, so a query's hits and distances do not change; the bundle before is kept as
+`refseq_viral.previous`, and writing its hash back into `bundles/refseq_viral` undoes it.
+
 **Encryption at rest** (FS 3.4, 6.2): put the site's data directory, and its Mnesia directory, on an encrypted
 volume (Linux dm-crypt with LUKS, AES-256-XTS by default), set up by the machine's owner.
 - **The check:** at start GenHub2 checks that both are on one (`gh_storage`: the directory's block device, or a

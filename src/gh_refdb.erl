@@ -7,8 +7,11 @@
 %%   host(MinimapIndex)  the human genome's minimap2 index (-x sr), for dehost
 %%   nextclade(Tag)      Nextclade's SARS-CoV-2 dataset at a pinned tag
 %%   genomes(Accs, Dir)  (for tests) the GenBank genomes with these accessions: a FASTA file and their taxonomy
+%%
+%% check_update/0 and apply_update/0 follow NCBI's changes; remap_references/0 changes no reference data, only the
+%% layout of the bundle's sketch file.
 -module(gh_refdb).
--export([check_update/0, apply_update/0, usher_sars_cov_2/3, refseq_viral/0, viral_proteins/0, host/1, hostile/1, primers/2, kraken/1, nextclade/1,
+-export([check_update/0, apply_update/0, remap_references/0, usher_sars_cov_2/3, refseq_viral/0, viral_proteins/0, host/1, hostile/1, primers/2, kraken/1, nextclade/1,
          nextclade_datasets/0, genomes/2, named/2, taxonomy_tsv/2]).
 
 %% Nextclade datasets for the viruses Bulgarian labs see most, besides SARS-CoV-2 (its tag pinned in nextclade/1)
@@ -178,6 +181,40 @@ apply_update() ->
             %% the report of what changed is kept as the last applied update's
             _ = file:rename(bundle_file("refseq_viral.next.json"), bundle_file("refseq_viral.applied.json")),
             {ok, #{refseq_viral => New, refseq_viral_proteins => Proteins, previous => Prev}}
+    end.
+
+%% Rewrites the site's RefSeq bundle with its refs.sketch in gh2k's mapped format (GH2SKT02, read in place instead of
+%% parsed), keeping the bundle before as refseq_viral.previous. The sketches and the index are copied as they are, so
+%% every reference, its hashes and their order stay what they were and a query's hits and distances do not change; only
+%% the file's layout does. The reference genomes are not sketched again. {ok, #{refseq_viral, refs_sketch, previous}},
+%% or {error, already_mapped} if the site's bundle holds a mapped file already. Results made before keep their
+%% bundles' hashes in their provenance, and the bundle before stays in the store, so this is undone by writing its
+%% hash back into <data_dir>/bundles/refseq_viral.
+-spec remap_references() -> {ok, map()} | {error, already_mapped}.
+remap_references() ->
+    Prev = current("refseq_viral"),
+    Manifest = gh_refs:manifest(Prev, node()),
+    #{"refs.sketch" := Old} = Manifest,
+    case mapped(gh_store:ensure(Old, node())) of
+        true -> {error, already_mapped};
+        false ->
+            New = gh_store:with_tmp(
+                    fun(Dir) ->
+                            F = filename:join(Dir, "refs.sketch"),
+                            _ = gh_tool:gh2k_must(["remap", gh_store:ensure(Old, node()), F]),
+                            gh_store:move_file(F)
+                    end),
+            Bundle = gh_store:put_binary(term_to_binary(Manifest#{"refs.sketch" := New}, [deterministic])),
+            ok = write_bundle("refseq_viral.previous", Prev),
+            ok = write_bundle("refseq_viral", Bundle),
+            {ok, #{refseq_viral => Bundle, refs_sketch => New, previous => Prev}}
+    end.
+
+%% whether a sketch file is in the mapped format already (gh2k writes it; minhash.rs reads both)
+mapped(Path) ->
+    {ok, F} = file:open(Path, [read, binary, raw]),
+    try file:read(F, 8) =:= {ok, <<"GH2SKT02">>}
+    after ok = file:close(F)
     end.
 
 %% the hash of the site's bundle Name; there must be one (built by the site's first run)
